@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JavaScript Платформер</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a2a6c, #b21f1f, #fdbb2d);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+        
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        #gameCanvas {
+            background: #87CEEB;
+            display: block;
+        }
+        
+        #uiContainer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+            z-index: 10;
+        }
+        
+        #score, #lives {
+            margin-bottom: 5px;
+        }
+        
+        #gameOverScreen, #startScreen, #levelCompleteScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            z-index: 20;
+            text-align: center;
+        }
+        
+        #startScreen {
+            display: flex;
+        }
+        
+        #gameOverScreen, #levelCompleteScreen {
+            display: none;
+        }
+        
+        h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #FFD700;
+            text-shadow: 3px 3px 5px rgba(0, 0, 0, 0.7);
+        }
+        
+        button {
+            padding: 12px 24px;
+            font-size: 18px;
+            background: #FF5722;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+        
+        button:hover {
+            background: #FF7043;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 8px rgba(0, 0, 0, 0.4);
+        }
+        
+        .instructions {
+            max-width: 80%;
+            margin: 20px 0;
+            line-height: 1.5;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin: 15px 0;
+        }
+        
+        .key {
+            display: inline-block;
+            padding: 5px 10px;
+            background: #333;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        
+        <div id="uiContainer">
+            <div id="score">Очки: 0</div>
+            <div id="lives">Жизни: 3</div>
+            <div id="level">Уровень: 1</div>
+        </div>
+        
+        <div id="startScreen">
+            <h1>ПЛАТФОРМЕР</h1>
+            <div class="instructions">
+                Собери все монеты и достигни финиша, чтобы пройти уровень!
+                Избегайте врагов и опасных препятствий.
+            </div>
+            <div class="controls">
+                <div><span class="key">A</span> или <span class="key">←</span> - Влево</div>
+                <div><span class="key">D</span> или <span class="key">→</span> - Вправо</div>
+                <div><span class="key">SPACE</span> или <span class="key">W</span> - Прыжок</div>
+            </div>
+            <button id="startButton">Начать игру</button>
+        </div>
+        
+        <div id="gameOverScreen">
+            <h1>ИГРА ОКОНЧЕНА</h1>
+            <div id="finalScore">Ваш счет: 0</div>
+            <button id="restartButton">Играть снова</button>
+        </div>
+        
+        <div id="levelCompleteScreen">
+            <h1>УРОВЕНЬ ПРОЙДЕН!</h1>
+            <div id="levelScore">Очков собрано: 0</div>
+            <button id="nextLevelButton">Следующий уровень</button>
+        </div>
+    </div>
+
+    <script>
+        // Класс для обработки ввода
+        class InputHandler {
+            constructor() {
+                this.keys = {};
+                
+                window.addEventListener('keydown', (e) => {
+                    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'a', 'A', 'd', 'D', 'w', 'W'].includes(e.key)) {
+                        e.preventDefault();
+                    }
+                    
+                    this.keys[e.key] = true;
+                });
+                
+                window.addEventListener('keyup', (e) => {
+                    this.keys[e.key] = false;
+                });
+            }
+            
+            isKeyPressed(key) {
+                return this.keys[key] || false;
+            }
+            
+            // Проверка на движение влево
+            get left() {
+                return this.isKeyPressed('ArrowLeft') || this.isKeyPressed('a') || this.isKeyPressed('A');
+            }
+            
+            // Проверка на движение вправо
+            get right() {
+                return this.isKeyPressed('ArrowRight') || this.isKeyPressed('d') || this.isKeyPressed('D');
+            }
+            
+            // Проверка на прыжок
+            get jump() {
+                return this.isKeyPressed(' ') || this.isKeyPressed('ArrowUp') || this.isKeyPressed('w') || this.isKeyPressed('W');
+            }
+        }
+
+        // Класс игрока
+        class Player {
+            constructor(game) {
+                this.game = game;
+                this.width = 40;
+                this.height = 60;
+                this.x = 50;
+                this.y = 300;
+                this.velocityY = 0;
+                this.velocityX = 0;
+                this.speed = 5;
+                this.jumpPower = 15;
+                this.weight = 0.8;
+                this.isOnGround = false;
+                this.color = '#3498db';
+                this.facingRight = true;
+                this.jumpCount = 0;
+                this.maxJumps = 2;
+                this.invincible = false;
+                this.invincibleTimer = 0;
+            }
+            
+            update() {
+                // Гравитация
+                if (!this.isOnGround) {
+                    this.velocityY += this.weight;
+                    // Ограничиваем максимальную скорость падения
+                    if (this.velocityY > 20) {
+                        this.velocityY = 20;
+                    }
+                } else {
+                    this.velocityY = 0;
+                    this.jumpCount = 0;
+                }
+                
+                // Обработка ввода
+                if (this.game.input.left) {
+                    this.velocityX = -this.speed;
+                    this.facingRight = false;
+                } else if (this.game.input.right) {
+                    this.velocityX = this.speed;
+                    this.facingRight = true;
+                } else {
+                    // Плавное замедление
+                    this.velocityX *= 0.8;
+                    if (Math.abs(this.velocityX) < 0.5) {
+                        this.velocityX = 0;
+                    }
+                }
+                
+                // Прыжок
+                if (this.game.input.jump && this.jumpCount < this.maxJumps) {
+                    this.velocityY = -this.jumpPower;
+                    this.isOnGround = false;
+                    this.jumpCount++;
+                    // Небольшой горизонтальный импульс при прыжке в воздухе
+                    if (this.jumpCount === 2 && this.velocityX === 0) {
+                        this.velocityX = this.facingRight ? 3 : -3;
+                    }
+                }
+                
+                // Обновление позиции
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+                
+                // Ограничения по границам экрана (только по бокам, снизу обрабатывается в коллизиях)
+                if (this.x < 0) {
+                    this.x = 0;
+                    this.velocityX = 0;
+                }
+                if (this.x > this.game.width - this.width) {
+                    this.x = this.game.width - this.width;
+                    this.velocityX = 0;
+                }
+                
+                // Таймер неуязвимости
+                if (this.invincible) {
+                    this.invincibleTimer--;
+                    if (this.invincibleTimer <= 0) {
+                        this.invincible = false;
+                    }
+                }
+            }
+            
+            draw(context) {
+                // Рисуем игрока с анимацией
+                context.save();
+                
+                // Эффект неуязвимости (мигание)
+                if (this.invincible && Math.floor(this.invincibleTimer / 5) % 2 === 0) {
+                    context.globalAlpha = 0.5;
+                }
+                
+                // Тело игрока
+                context.fillStyle = this.color;
+                context.fillRect(this.x, this.y, this.width, this.height);
+                
+                // Глаза
+                context.fillStyle = 'white';
+                const eyeX = this.facingRight ? this.x + this.width - 15 : this.x + 10;
+                context.fillRect(eyeX, this.y + 15, 8, 8);
+                
+                context.restore();
+            }
+            
+            makeInvincible(duration) {
+                this.invincible = true;
+                this.invincibleTimer = duration;
+            }
+        }
+
+        // Класс платформы
+        class Platform {
+            constructor(x, y, width, height, color = '#2ecc71', isMoving = false, moveRange = 0, moveSpeed = 0) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.isMoving = isMoving;
+                this.moveRange = moveRange;
+                this.moveSpeed = moveSpeed;
+                this.originalX = x;
+                this.direction = 1;
+            }
+            
+            update() {
+                if (this.isMoving) {
+                    this.x += this.moveSpeed * this.direction;
+                    
+                    if (this.x > this.originalX + this.moveRange || this.x < this.originalX - this.moveRange) {
+                        this.direction *= -1;
+                    }
+                }
+            }
+            
+            draw(context) {
+                context.fillStyle = this.color;
+                context.fillRect(this.x, this.y, this.width, this.height);
+                
+                // Текстура платформы
+                context.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                for (let i = 0; i < this.width; i += 20) {
+                    context.fillRect(this.x + i, this.y, 10, 5);
+                }
+            }
+        }
+
+        // Класс монеты
+        class Coin {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 20;
+                this.height = 20;
+                this.collected = false;
+                this.animationFrame = 0;
+            }
+            
+            update() {
+                this.animationFrame++;
+            }
+            
+            draw(context) {
+                if (this.collected) return;
+                
+                context.save();
+                
+                // Анимация вращения
+                const scale = 0.8 + Math.sin(this.animationFrame * 0.2) * 0.2;
+                context.translate(this.x + this.width/2, this.y + this.height/2);
+                context.scale(scale, scale);
+                
+                // Рисуем монету
+                context.fillStyle = '#FFD700';
+                context.beginPath();
+                context.arc(0, 0, this.width/2, 0, Math.PI * 2);
+                context.fill();
+                
+                context.fillStyle = '#FFA500';
+                context.beginPath();
+                context.arc(0, 0, this.width/3, 0, Math.PI * 2);
+                context.fill();
+                
+                context.restore();
+            }
+        }
+
+        // Класс врага
+        class Enemy {
+            constructor(x, y, width, height, speed, patrolDistance) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.speed = speed;
+                this.patrolDistance = patrolDistance;
+                this.startX = x;
+                this.direction = 1;
+                this.color = '#e74c3c';
+            }
+            
+            update() {
+                this.x += this.speed * this.direction;
+                
+                if (this.x > this.startX + this.patrolDistance || this.x < this.startX - this.patrolDistance) {
+                    this.direction *= -1;
+                }
+            }
+            
+            draw(context) {
+                context.fillStyle = this.color;
+                context.fillRect(this.x, this.y, this.width, this.height);
+                
+                // Глаза врага
+                context.fillStyle = 'white';
+                const eyeOffset = this.direction > 0 ? this.width - 10 : 5;
+                context.fillRect(this.x + eyeOffset, this.y + 10, 8, 8);
+            }
+        }
+
+        // Класс финиша
+        class Finish {
+            constructor(x, y, width, height) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+            }
+            
+            draw(context) {
+                // Рисуем флаг
+                context.fillStyle = '#4CAF50';
+                context.fillRect(this.x, this.y, 10, this.height);
+                
+                context.fillStyle = '#FF5722';
+                context.beginPath();
+                context.moveTo(this.x + 10, this.y);
+                context.lineTo(this.x + 10, this.y + 30);
+                context.lineTo(this.x + 40, this.y + 15);
+                context.closePath();
+                context.fill();
+            }
+        }
+
+        // Функция проверки коллизий
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Основной класс игры
+        class Game {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.context = canvas.getContext('2d');
+                this.width = canvas.width;
+                this.height = canvas.height;
+                this.input = new InputHandler();
+                this.player = new Player(this);
+                this.platforms = [];
+                this.coins = [];
+                this.enemies = [];
+                this.finish = null;
+                this.score = 0;
+                this.lives = 3;
+                this.level = 1;
+                this.gameState = 'start'; // start, playing, gameOver, levelComplete
+                this.gravity = 0.5;
+                this.init();
+            }
+            
+            init() {
+                this.setupEventListeners();
+                this.createLevel(this.level);
+            }
+            
+            setupEventListeners() {
+                document.getElementById('startButton').addEventListener('click', () => {
+                    this.startGame();
+                });
+                
+                document.getElementById('restartButton').addEventListener('click', () => {
+                    this.restartGame();
+                });
+                
+                document.getElementById('nextLevelButton').addEventListener('click', () => {
+                    this.nextLevel();
+                });
+            }
+            
+            createLevel(level) {
+                // Очищаем предыдущие объекты
+                this.platforms = [];
+                this.coins = [];
+                this.enemies = [];
+                
+                // Базовые платформы
+                this.platforms.push(new Platform(0, this.height - 40, this.width, 40, '#27ae60')); // Земля
+                
+                if (level === 1) {
+                    // Уровень 1
+                    this.platforms.push(new Platform(100, 400, 200, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(400, 350, 150, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(200, 300, 100, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(500, 250, 200, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(300, 200, 150, 25, '#2ecc71', true, 100, 2)); // Движущаяся платформа
+                    
+                    // Монеты
+                    this.coins.push(new Coin(150, 360));
+                    this.coins.push(new Coin(450, 310));
+                    this.coins.push(new Coin(250, 260));
+                    this.coins.push(new Coin(550, 210));
+                    this.coins.push(new Coin(350, 160));
+                    
+                    // Враги
+                    this.enemies.push(new Enemy(300, 370, 40, 30, 2, 100));
+                    
+                    // Финиш
+                    this.finish = new Finish(700, 160, 50, 200);
+                    
+                } else if (level === 2) {
+                    // Уровень 2 - сложнее
+                    this.platforms.push(new Platform(100, 400, 150, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(350, 370, 100, 25, '#2ecc71', true, 80, 2));
+                    this.platforms.push(new Platform(200, 320, 120, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(450, 280, 150, 25, '#2ecc71'));
+                    this.platforms.push(new Platform(300, 230, 100, 25, '#2ecc71', true, 60, 3));
+                    this.platforms.push(new Platform(150, 180, 200, 25, '#2ecc71'));
+                    
+                    // Монеты
+                    this.coins.push(new Coin(150, 360));
+                    this.coins.push(new Coin(380, 330));
+                    this.coins.push(new Coin(250, 280));
+                    this.coins.push(new Coin(500, 240));
+                    this.coins.push(new Coin(330, 190));
+                    this.coins.push(new Coin(200, 140));
+                    
+                    // Враги
+                    this.enemies.push(new Enemy(250, 380, 40, 30, 2, 120));
+                    this.enemies.push(new Enemy(500, 250, 40, 30, 3, 80));
+                    
+                    // Финиш
+                    this.finish = new Finish(700, 140, 50, 200);
+                } else if (level === 3) {
+                    // Уровень 3 - самый сложный (с увеличенной высотой платформ)
+                    this.platforms.push(new Platform(100, 400, 120, 30, '#2ecc71'));
+                    this.platforms.push(new Platform(300, 380, 100, 30, '#2ecc71', true, 100, 2));
+                    this.platforms.push(new Platform(150, 330, 150, 30, '#2ecc71'));
+                    this.platforms.push(new Platform(400, 300, 120, 30, '#2ecc71', true, 80, 3));
+                    this.platforms.push(new Platform(250, 250, 100, 30, '#2ecc71'));
+                    this.platforms.push(new Platform(500, 220, 150, 30, '#2ecc71'));
+                    this.platforms.push(new Platform(350, 170, 120, 30, '#2ecc71', true, 60, 2));
+                    this.platforms.push(new Platform(200, 120, 200, 30, '#2ecc71'));
+                    
+                    // Монеты
+                    this.coins.push(new Coin(150, 360));
+                    this.coins.push(new Coin(330, 340));
+                    this.coins.push(new Coin(200, 290));
+                    this.coins.push(new Coin(450, 260));
+                    this.coins.push(new Coin(290, 210));
+                    this.coins.push(new Coin(550, 180));
+                    this.coins.push(new Coin(380, 130));
+                    this.coins.push(new Coin(250, 80));
+                    
+                    // Враги
+                    this.enemies.push(new Enemy(200, 380, 40, 30, 2, 100));
+                    this.enemies.push(new Enemy(450, 270, 40, 30, 3, 120));
+                    this.enemies.push(new Enemy(350, 150, 40, 30, 2, 80));
+                    
+                    // Финиш - поднят для лучшего доступа
+                    this.finish = new Finish(700, 70, 50, 200);
+                }
+                
+                // Сбрасываем позицию игрока
+                this.player.x = 50;
+                this.player.y = 300;
+                this.player.velocityY = 0;
+                this.player.velocityX = 0;
+                this.player.isOnGround = false;
+                this.player.jumpCount = 0;
+            }
+            
+            startGame() {
+                this.gameState = 'playing';
+                document.getElementById('startScreen').style.display = 'none';
+                this.gameLoop();
+            }
+            
+            restartGame() {
+                this.score = 0;
+                this.lives = 3;
+                this.level = 1;
+                this.createLevel(this.level);
+                this.gameState = 'playing';
+                document.getElementById('gameOverScreen').style.display = 'none';
+                this.updateUI();
+                this.gameLoop();
+            }
+            
+            nextLevel() {
+                this.level++;
+                if (this.level > 3) {
+                    // Если прошли все уровни, начинаем заново
+                    this.level = 1;
+                    this.score += 500; // Бонус за прохождение всех уровней
+                }
+                this.createLevel(this.level);
+                this.gameState = 'playing';
+                document.getElementById('levelCompleteScreen').style.display = 'none';
+                this.updateUI();
+                this.gameLoop();
+            }
+            
+            update() {
+                if (this.gameState !== 'playing') return;
+                
+                // Обновляем игрока
+                this.player.update();
+                
+                // Обновляем платформы
+                this.platforms.forEach(platform => platform.update());
+                
+                // Обновляем монеты
+                this.coins.forEach(coin => coin.update());
+                
+                // Обновляем врагов
+                this.enemies.forEach(enemy => enemy.update());
+                
+                // Проверяем коллизии с платформами
+                this.checkPlatformCollisions();
+                
+                // Проверяем сбор монет
+                this.checkCoinCollisions();
+                
+                // Проверяем столкновения с врагами
+                this.checkEnemyCollisions();
+                
+                // Проверяем достижение финиша
+                this.checkFinishCollision();
+                
+                // Проверяем падение за экран
+                if (this.player.y > this.height) {
+                    this.loseLife();
+                }
+            }
+            
+            checkPlatformCollisions() {
+                this.player.isOnGround = false;
+                
+                // Сначала сохраняем старую позицию для корректного определения направления
+                const oldY = this.player.y;
+                const oldX = this.player.x;
+                
+                for (const platform of this.platforms) {
+                    if (checkCollision(this.player, platform)) {
+                        // Вычисляем пересечения
+                        const overlapTop = platform.y - (this.player.y + this.player.height);
+                        const overlapBottom = (platform.y + platform.height) - this.player.y;
+                        const overlapLeft = platform.x - (this.player.x + this.player.width);
+                        const overlapRight = (platform.x + platform.width) - this.player.x;
+                        
+                        // Находим наименьшее пересечение
+                        const overlaps = [
+                            { type: 'top', value: Math.abs(overlapTop) },
+                            { type: 'bottom', value: Math.abs(overlapBottom) },
+                            { type: 'left', value: Math.abs(overlapLeft) },
+                            { type: 'right', value: Math.abs(overlapRight) }
+                        ];
+                        
+                        // Сортируем по наименьшему пересечению
+                        overlaps.sort((a, b) => a.value - b.value);
+                        const smallestOverlap = overlaps[0];
+                        
+                        // Обрабатываем коллизию в зависимости от наименьшего пересечения
+                        switch (smallestOverlap.type) {
+                            case 'top': // Игрок приземляется на платформу
+                                if (this.player.velocityY >= 0) {
+                                    this.player.y = platform.y - this.player.height;
+                                    this.player.isOnGround = true;
+                                    this.player.velocityY = 0;
+                                }
+                                break;
+                                
+                            case 'bottom': // Игрок ударился головой
+                                if (this.player.velocityY < 0) {
+                                    this.player.y = platform.y + platform.height;
+                                    this.player.velocityY = 0;
+                                }
+                                break;
+                                
+                            case 'left': // Игрок ударился справа
+                                if (this.player.velocityX > 0) {
+                                    this.player.x = platform.x - this.player.width;
+                                }
+                                break;
+                                
+                            case 'right': // Игрок ударился слева
+                                if (this.player.velocityX < 0) {
+                                    this.player.x = platform.x + platform.width;
+                                }
+                                break;
+                        }
+                    }
+                }
+                
+                // Если игрок на земле и не на платформе, проверяем "землю" (нижнюю платформу)
+                if (!this.player.isOnGround && this.player.y + this.player.height >= this.height - 40) {
+                    this.player.y = this.height - 40 - this.player.height;
+                    this.player.isOnGround = true;
+                    this.player.velocityY = 0;
+                }
+            }
+            
+            checkCoinCollisions() {
+                for (const coin of this.coins) {
+                    if (!coin.collected && checkCollision(this.player, coin)) {
+                        coin.collected = true;
+                        this.score += 100;
+                        this.updateUI();
+                    }
+                }
+            }
+            
+            checkEnemyCollisions() {
+                for (const enemy of this.enemies) {
+                    if (checkCollision(this.player, enemy)) {
+                        // Если игрок падает на врага сверху
+                        if (this.player.velocityY > 0 && 
+                            this.player.y + this.player.height > enemy.y && 
+                            this.player.y + this.player.height < enemy.y + enemy.height / 2) {
+                            
+                            // Уничтожаем врага
+                            const index = this.enemies.indexOf(enemy);
+                            if (index > -1) {
+                                this.enemies.splice(index, 1);
+                                this.score += 200;
+                                this.updateUI();
+                            }
+                            // Отскакиваем от врага
+                            this.player.velocityY = -this.player.jumpPower * 0.7;
+                            this.player.isOnGround = false;
+                        } 
+                        // Если столкнулись с врагом сбоку или снизу
+                        else if (!this.player.invincible) {
+                            this.loseLife();
+                        }
+                    }
+                }
+            }
+            
+            checkFinishCollision() {
+                if (this.finish && checkCollision(this.player, this.finish)) {
+                    // Проверяем, собраны ли все монеты
+                    const allCoinsCollected = this.coins.every(coin => coin.collected);
+                    
+                    if (allCoinsCollected) {
+                        this.levelComplete();
+                    } else {
+                        // Можно добавить сообщение о необходимости собрать все монеты
+                    }
+                }
+            }
+            
+            loseLife() {
+                if (!this.player.invincible) {
+                    this.lives--;
+                    this.updateUI();
+                    
+                    if (this.lives <= 0) {
+                        this.gameOver();
+                    } else {
+                        // Возвращаем игрока на начальную позицию
+                        this.player.x = 50;
+                        this.player.y = 300;
+                        this.player.velocityY = 0;
+                        this.player.velocityX = 0;
+                        this.player.isOnGround = false;
+                        this.player.makeInvincible(120); // 2 секунды неуязвимости
+                    }
+                }
+            }
+            
+            gameOver() {
+                this.gameState = 'gameOver';
+                document.getElementById('finalScore').textContent = `Ваш счет: ${this.score}`;
+                document.getElementById('gameOverScreen').style.display = 'flex';
+            }
+            
+            levelComplete() {
+                this.gameState = 'levelComplete';
+                const levelBonus = this.level * 500;
+                this.score += levelBonus;
+                document.getElementById('levelScore').textContent = `Очков собрано: ${this.score} (бонус за уровень: +${levelBonus})`;
+                document.getElementById('levelCompleteScreen').style.display = 'flex';
+                this.updateUI();
+            }
+            
+            draw() {
+                // Очищаем canvas
+                this.context.clearRect(0, 0, this.width, this.height);
+                
+                // Рисуем фон
+                this.drawBackground();
+                
+                // Рисуем платформы
+                this.platforms.forEach(platform => platform.draw(this.context));
+                
+                // Рисуем монеты
+                this.coins.forEach(coin => coin.draw(this.context));
+                
+                // Рисуем врагов
+                this.enemies.forEach(enemy => enemy.draw(this.context));
+                
+                // Рисуем финиш
+                if (this.finish) {
+                    this.finish.draw(this.context);
+                }
+                
+                // Рисуем игрока
+                this.player.draw(this.context);
+            }
+            
+            drawBackground() {
+                // Градиентное небо
+                const gradient = this.context.createLinearGradient(0, 0, 0, this.height);
+                gradient.addColorStop(0, '#87CEEB');
+                gradient.addColorStop(1, '#E0F7FA');
+                this.context.fillStyle = gradient;
+                this.context.fillRect(0, 0, this.width, this.height);
+                
+                // Облака
+                this.context.fillStyle = 'white';
+                this.context.beginPath();
+                this.context.arc(100, 80, 30, 0, Math.PI * 2);
+                this.context.arc(130, 70, 35, 0, Math.PI * 2);
+                this.context.arc(160, 80, 30, 0, Math.PI * 2);
+                this.context.fill();
+                
+                this.context.beginPath();
+                this.context.arc(600, 120, 25, 0, Math.PI * 2);
+                this.context.arc(630, 110, 30, 0, Math.PI * 2);
+                this.context.arc(660, 120, 25, 0, Math.PI * 2);
+                this.context.fill();
+            }
+            
+            updateUI() {
+                document.getElementById('score').textContent = `Очки: ${this.score}`;
+                document.getElementById('lives').textContent = `Жизни: ${this.lives}`;
+                document.getElementById('level').textContent = `Уровень: ${this.level}`;
+            }
+            
+            gameLoop() {
+                if (this.gameState === 'playing') {
+                    this.update();
+                    this.draw();
+                    requestAnimationFrame(() => this.gameLoop());
+                }
+            }
+        }
+
+        // Инициализация игры после загрузки страницы
+        window.addEventListener('load', () => {
+            const canvas = document.getElementById('gameCanvas');
+            const game = new Game(canvas);
+        });
+    </script>
+</body>
+</html>
